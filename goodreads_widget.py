@@ -139,22 +139,29 @@ def extract_book_id(cover_url: str) -> str:
 
 
 def parse_rating(rating_element) -> float:
-    """Calculate the numeric rating from Goodreads star images."""
+    """Calculate ratings in quarter-star increments."""
 
     if rating_element is None:
         return 0.0
 
     rating = 0.0
 
+    star_values = {
+        "star_active": 1.0,
+        "star_75pct": 0.75,
+        "star_50pct": 0.5,
+        "star_25pct": 0.25,
+    }
+
     for image in rating_element.find_all("img"):
         source = image.get("src", "")
 
-        if "star_active" in source:
-            rating += 1.0
-        elif "star_50pct" in source:
-            rating += 0.5
+        for pattern, value in star_values.items():
+            if pattern in source:
+                rating += value
+                break
 
-    return rating
+    return round(rating, 2)
 
 
 def parse_tags(tags_element) -> list[str]:

@@ -450,22 +450,18 @@ def draw_rating(
     y: int,
     star_size: int,
 ) -> None:
-    """Draw full and half stars centred within one cell."""
+    """Draw ratings in quarter-star increments."""
 
-    rating = max(
-        0.0,
-        min(5.0, float(rating)),
-    )
+    rating = max(0.0, min(5.0, float(rating)))
 
-    full_stars = int(rating)
+    # Convert to integer quarters to avoid floating-point issues.
+    quarters = round(rating * 4)
 
-    has_half_star = (
-        rating - full_stars
-    ) >= 0.25
+    full_stars = quarters // 4
+    remaining_quarters = quarters % 4
 
-    displayed_stars = (
-        full_stars
-        + int(has_half_star)
+    displayed_stars = full_stars + (
+        1 if remaining_quarters else 0
     )
 
     if displayed_stars == 0:
@@ -478,30 +474,18 @@ def draw_rating(
 
     total_width = (
         displayed_stars * star_size
-        + max(
-            0,
-            displayed_stars - 1,
-        )
-        * STAR_SPACING
+        + (displayed_stars - 1) * STAR_SPACING
     )
 
     star_x = (
         cell_x
-        + (
-            available_width
-            - total_width
-        )
-        // 2
+        + (available_width - total_width) // 2
     )
 
+    # Draw full stars.
     for star_number in range(full_stars):
-        x = (
-            star_x
-            + star_number
-            * (
-                star_size
-                + STAR_SPACING
-            )
+        x = star_x + star_number * (
+            star_size + STAR_SPACING
         )
 
         collage.paste(
@@ -510,34 +494,25 @@ def draw_rating(
             resized_star,
         )
 
-    if has_half_star:
-        x = (
-            star_x
-            + full_stars
-            * (
-                star_size
-                + STAR_SPACING
-            )
+    # Draw the fractional star, if present.
+    if remaining_quarters:
+        x = star_x + full_stars * (
+            star_size + STAR_SPACING
         )
 
-        half_width = max(
+        fraction_width = max(
             1,
-            star_size // 2,
+            round(star_size * remaining_quarters / 4),
         )
 
-        half_star = resized_star.crop(
-            (
-                0,
-                0,
-                half_width,
-                star_size,
-            )
+        fractional_star = resized_star.crop(
+            (0, 0, fraction_width, star_size)
         )
 
         collage.paste(
-            half_star,
+            fractional_star,
             (x, y),
-            half_star,
+            fractional_star,
         )
 
 
