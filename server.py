@@ -36,7 +36,10 @@ from database import (
     update_read_date,
     count_undated_books,
     list_all_books,
-    list_undated_books,
+    list_undated_books,    
+    archive_book,
+    restore_book,
+    list_archived_books,
 
 )
 
@@ -246,22 +249,91 @@ def sync_goodreads():
 
 @app.route("/baseline")
 def baseline_page():
-    """Show baseline books that do not yet have read records."""
+    """Display active or archived baseline books."""
+
+    show_archived = request.args.get("view") == "archived"
 
     connection = get_database()
 
     try:
-        undated_books = list_undated_books(connection)
+        if show_archived:
+            books = list_archived_books(connection)
+        else:
+            books = list_undated_books(connection)
 
         return render_template(
             "baseline.html",
-            books=undated_books,
-            undated_count=len(undated_books),
+            books=books,
+            show_archived=show_archived,
         )
 
     finally:
         connection.close()
 
+@app.post("/baseline/<review_id>/archive")
+def archive_baseline_book(review_id):
+    """Archive one baseline book."""
+
+    connection = get_database()
+
+    try:
+        archive_book(connection, review_id)
+        flash("Book archived.", "success")
+
+    except ValueError as error:
+        flash(str(error), "error")
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("baseline_page"))
+
+
+@app.post("/baseline/<review_id>/restore")
+def restore_baseline_book(review_id):
+    """Restore one archived book."""
+
+    connection = get_database()
+
+    try:
+        restore_book(connection, review_id)
+        flash("Book restored.", "success")
+
+    except ValueError as error:
+        flash(str(error), "error")
+
+    finally:
+        connection.close()
+
+    return redirect(
+        url_for("baseline_page", view="archived")
+    )
+
+
+@app.post("/baseline/archive-all")
+def archive_all_baseline_books():
+    """Archive all remaining undated baseline books."""
+
+    connection = get_database()
+
+    try:
+        books = list_undated_books(connection)
+
+        for book in books:
+            archive_book(
+                connection,
+                book["review_id"],
+            )
+
+        flash(
+            f"Archived {len(books)} books.",
+            "success",
+        )
+
+    finally:
+        connection.close()
+
+    return redirect(url_for("baseline_page"))
 
 @app.post("/baseline/import")
 def import_baseline_dates():

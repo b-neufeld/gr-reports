@@ -5,7 +5,7 @@ from pathlib import Path
 from models import Book
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 class DuplicateReadError(ValueError):
     """Raised when the same book and read date already exist."""
@@ -48,7 +48,8 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             first_seen_at TEXT NOT NULL,
             last_seen_at TEXT NOT NULL,
             latest_position INTEGER,
-            content_hash TEXT NOT NULL DEFAULT ''
+            content_hash TEXT NOT NULL DEFAULT '',
+            archived INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS reads (
@@ -92,10 +93,27 @@ def initialize_database(connection: sqlite3.Connection) -> None:
         """
     )
 
+    # Add archive support to existing databases without modifying
+    # existing book or read records.
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(books)")
+    }
+
+    if "archived" not in columns:
+        connection.execute(
+            """
+            ALTER TABLE books
+            ADD COLUMN archived INTEGER NOT NULL DEFAULT 0
+            """
+        )
+
     connection.execute(
         """
-        INSERT OR IGNORE INTO settings (key, value)
+        INSERT INTO settings (key, value)
         VALUES ('schema_version', ?)
+        ON CONFLICT(key) DO UPDATE
+        SET value = excluded.value
         """,
         (str(SCHEMA_VERSION),),
     )
@@ -416,7 +434,7 @@ def set_read_date(
 def list_reads(
     connection: sqlite3.Connection,
 ) -> list[sqlite3.Row]:
-    """Return all read records, newest first."""
+    """Return reading events by date, newest first."""
 
     return connection.execute(
         """
@@ -653,6 +671,7 @@ def list_undated_books(
         LEFT JOIN reads r
             ON r.review_id = b.review_id
         WHERE r.id IS NULL
+            AND b.archived = 0
         ORDER BY b.latest_position
         """
     ).fetchall()
@@ -695,10 +714,11 @@ def count_undated_books(
         """
         SELECT COUNT(*) AS count
         FROM books b
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM reads r
-            WHERE r.review_id = b.review_id
+        WHERE WHERE b.archived = 0
+            AND NOT EXISTS (
+                SELECT 1
+                FROM reads r
+                WHERE r.review_id = b.review_id
         )
         """
     ).fetchone()
@@ -829,3 +849,74 @@ def get_database_counts(
         "candidate_reads": candidate_count,
         "observations": observation_count,
     }
+
+def archive_book(
+    connection: sqlite3.Connection,
+    review_id: str,
+) -> None:
+    """Archive a book without changing its reading history."""
+
+    cursor = connection.execute(
+        """
+        UPDATE books
+        SET archived = 1
+        WHERE review_id = ?
+        """,
+        (review_id,),
+    )
+
+    if cursor.rowcount == 0:
+        raise ValueError(
+            f"No book found with review ID {review_id}."
+        )
+
+    connection.commit()
+
+
+def restore_book(
+    connection: sqlite3.Connection,
+    review_id: str,
+) -> None:
+    """Restore an archived book."""
+
+    cursor = connection.execute(
+        """
+        UPDATE books
+        SET archived = 0
+        WHERE review_id = ?
+        """,
+        (review_id,),
+    )
+
+    if cursor.rowcount == 0:
+        raise ValueError(
+            f"No book found with review ID {review_id}."
+        )
+
+    connection.commit()
+
+
+def list_archived_books(
+    connection: sqlite3.Connection,
+) -> list[sqlite3.Row]:
+    """Return archived books in Goodreads Widget order."""
+
+    return connection.execute(
+        """
+        SELECT
+            review_id,
+            title,
+            author,
+            rating,
+            latest_position
+        FROM books
+        WHERE archived = 1
+        ORDER BY
+            CASE
+                WHEN latest_position IS NULL THEN 1
+                ELSE 0
+            END,
+            latest_position,
+            title
+        """
+    ).fetchall()
