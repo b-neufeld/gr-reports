@@ -708,18 +708,18 @@ def list_all_books(
 def count_undated_books(
     connection: sqlite3.Connection,
 ) -> int:
-    """Count books that do not have any reading event."""
+    """Count unarchived books without reading events."""
 
     row = connection.execute(
         """
         SELECT COUNT(*) AS count
         FROM books b
-        WHERE WHERE b.archived = 0
-            AND NOT EXISTS (
-                SELECT 1
-                FROM reads r
-                WHERE r.review_id = b.review_id
-        )
+        WHERE b.archived = 0
+          AND NOT EXISTS (
+              SELECT 1
+              FROM reads r
+              WHERE r.review_id = b.review_id
+          )
         """
     ).fetchone()
 
